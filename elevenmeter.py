@@ -1,4 +1,4 @@
-"""Pushnotiser när en fotbollsmatch går till straffläggning."""
+"""Pushnotis när en fotbollsmatch, var som helst i världen, går till straffläggning."""
 import os
 import sys
 import time
@@ -12,7 +12,11 @@ NTFY_TOPIC = os.environ.get('NTFY_TOPIC', '')
 HEADERS = {'x-apisports-key': API_KEY}
 TIMEOUT = 15  # sekunder
 
-notified_matches = []
+# Statusar där matchen pågår (P = straffläggning, SUSP/INT = avbruten en stund)
+LIVE_STATUSES = ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'SUSP', 'INT', 'LIVE']
+
+notified_matches = set()
+problems = []  # Fel sedan förra uppdateringen, visas på tavlan
 
 app_data = {
     'upcoming': [],
@@ -20,22 +24,24 @@ app_data = {
     'finished_penalties': []
 }
 
-def fetch_live_matches_from_api():
-    """Alla matcher som spelas just nu, eller None om anropet misslyckades."""
-    url = 'https://v3.football.api-sports.io/fixtures?live=all'
+def report_problem(text):
+    # Tavlan suddar terminalen, så felen sparas och ritas upp där
+    problems.append(text)
 
+def call_api(query):
+    """Svaret från /fixtures som en lista, eller None om anropet misslyckades."""
     try:
-        response = requests.get(url, headers=HEADERS, timeout=TIMEOUT)
+        response = requests.get(f'https://v3.football.api-sports.io/fixtures?{query}', headers=HEADERS, timeout=TIMEOUT)
         data = response.json()
-    except Exception as error:
-        print(f"Kunde inte ansluta till API:et: {error}")
+    except (requests.RequestException, ValueError) as error:
+        report_problem(f"Kunde inte ansluta till API:et: {error}")
         return None
 
-    if data.get('errors'):
-        print("❌ FEL FRÅN API-FOOTBALL:", data['errors'])
+    if data.get('errors') or 'response' not in data:
+        report_problem(f"Fel från API-Football: {data.get('errors') or data}")
         return None
 
-    return data.get('response', [])
+    return data['response']
 
 def clear_terminal():
     # Kommandot 'clear' suddar terminalen på Mac/Linux ('cls' används för Windows)
@@ -48,57 +54,36 @@ def is_first_leg(match):
     season = match['league']['season']
     match_timestamp = match['fixture']['timestamp']
 
-    url = f"https://v3.football.api-sports.io/fixtures?league={league_id}&season={season}&team={home_id}"
+    all_team_matches = call_api(f"league={league_id}&season={season}&team={home_id}")
+    if all_team_matches is None:
+        return False  # Vid fel: behåll matchen för säkerhets skull
 
+    # Tiderna för de matcher där de möter just dagens motståndare
+    head_to_head = [
+        m['fixture']['timestamp'] for m in all_team_matches
+        if {m['teams']['home']['id'], m['teams']['away']['id']} == {home_id, away_id}
+    ]
+
+    # Om de bara möts en gång (t.ex. en final) är det inte ett first leg.
+    return len(head_to_head) >= 2 and match_timestamp == min(head_to_head)
+
+def trigger_push_notification(match_name):
+    """Skickar notisen. Svarar True om den kom fram till ntfy."""
     try:
-        response = requests.get(url, headers=HEADERS, timeout=TIMEOUT)
-        all_team_matches = response.json().get('response', [])
-
-        # Hitta de matcher där de möter just dagens motståndare
-        head_to_head = [
-            m for m in all_team_matches
-            if (m['teams']['home']['id'] == home_id and m['teams']['away']['id'] == away_id) or
-               (m['teams']['home']['id'] == away_id and m['teams']['away']['id'] == home_id)
-        ]
-
-        # Om de bara möts en gång (t.ex. en final) är det inte ett first leg.
-        if len(head_to_head) < 2:
-            return False
-
-        # Sortera dubbelmötet i tidsordning (äldst först)
-        head_to_head.sort(key=lambda x: x['fixture']['timestamp'])
-
-        # Hämta tiden för den absolut första matchen
-        first_match_timestamp = head_to_head[0]['fixture']['timestamp']
-
-        # Om dagens match-tid är samma som den första matchens tid -> First Leg.
-        if match_timestamp == first_match_timestamp:
-            return True # ❌ Kasta matchen
-        else:
-            return False # ✅ Returmöte!
-
-    except Exception as error:
-        print(f"Fel vid First Leg-koll: {error}")
-        return False
-
-def trigger_push_notification(match_name, status):
-    print(f"\n📱 🚨 SKICKAR LARM TILL MOBILEN: {match_name} har gått till straffar!")
-
-    url = f"https://ntfy.sh/{NTFY_TOPIC}"
-    message = f"{match_name}"
-
-    try:
-        requests.post(url,
+        response = requests.post(f"https://ntfy.sh/{NTFY_TOPIC}",
             timeout=TIMEOUT,
-            data=message.encode('utf-8'),
+            data=match_name.encode('utf-8'),
             headers={
                 "Title": "PENALTIES",
                 "Priority": "high",  # 'high' gör att den låter och syns tydligt
                 "Tags": "soccer" # Lägger till snygga emojis i mobilen
             }
         )
-    except Exception as e:
-        print(f"Kunde inte skicka push-notis: {e}")
+        response.raise_for_status()
+    except requests.RequestException as error:
+        report_problem(f"Kunde inte skicka push-notis: {error}")
+        return False
+    return True
 
 def update_live_games():
     clear_terminal() # 1. Sudda hela tavlan
@@ -106,6 +91,10 @@ def update_live_games():
     current_time = datetime.now().strftime('%H:%M:%S')
     print(f"[{current_time}] 🔍 Övervakar live-matcher...")
     print('\n📊 --- ELEVENMETER LIVE DASHBOARD ---')
+
+    for problem in problems:
+        print(f"⚠️  {problem}")
+    problems.clear()
 
     # --- HJÄLPARFUNKTION: Ritar upp EN match och dess händelser ---
     def draw_match(m):
@@ -199,7 +188,7 @@ def update_live_games():
             home_goals = m.get('goals', {}).get('home') or 0
             away_goals = m.get('goals', {}).get('away') or 0
 
-            pen_score = m.get('score', {}).get('penalty', {})
+            pen_score = (m.get('score') or {}).get('penalty') or {}
             home_pen = pen_score.get('home') or 0
             away_pen = pen_score.get('away') or 0
 
@@ -212,107 +201,73 @@ def fetch_cup_matches(target_date=None):
 
     print(f"\n📅 Hämtar och sorterar data för ({target_date})...")
 
-    url = f"https://v3.football.api-sports.io/fixtures?date={target_date}&timezone=Europe/Stockholm"
+    all_matches_today = call_api(f"date={target_date}&timezone=Europe/Stockholm")
+    if all_matches_today is None:
+        return False
 
-    try:
-        response = requests.get(url, headers=HEADERS, timeout=TIMEOUT)
-        all_matches_today = response.json().get('response', [])
+    knockout_keywords = ['final', 'semi', 'quarter', 'round of', 'play', 'knockout', 'qualify', 'preliminary', 'qualification']
 
-        knockout_keywords = ['final', 'semi', 'quarter', 'round of 16', 'round of 32', 'play', 'knockout', 'qualify', 'preliminary', 'qualification']
+    app_data['upcoming'].clear()
+    known_ids = {m['fixture']['id'] for m in app_data['ongoing'] + app_data['finished_penalties']}
 
-        valid_cup_matches = []
+    for match in all_matches_today:
+        round_info = str(match['league'].get('round', '')).lower()
+        status = match['fixture']['status']['short']
 
-        # 1. Filtrera fram alla slutspelsmatcher
-        for match in all_matches_today:
-            round_info = str(match['league'].get('round', '')).lower()
-            match_type = match['league'].get('type', '')
+        if match['fixture']['id'] in known_ids or not any(keyword in round_info for keyword in knockout_keywords):
+            continue
 
-            is_knockout_round = any(keyword in round_info for keyword in knockout_keywords)
-            is_cup = (match_type == 'Cup' and 'group' not in round_info)
+        if status == 'PEN':
+            app_data['finished_penalties'].append(match)
+        elif status in ['NS', 'TBD', *LIVE_STATUSES] and not is_first_leg(match):
+            app_data['upcoming' if status in ['NS', 'TBD'] else 'ongoing'].append(match)
 
-            if is_knockout_round or is_cup:
+    return True
 
-                if not is_first_leg(match):
-                    valid_cup_matches.append(match)
+def notify_about_penalties(live_matches):
+    """Larmar för ALLA live-matcher, inte bara dem på tavlan."""
+    followed_ids = {m['fixture']['id'] for m in app_data['ongoing']}
 
+    for match in live_matches:
+        m_id = match['fixture']['id']
+        status = match['fixture']['status']['short']
 
-        # 2. Sortera matcherna
-        for match in valid_cup_matches:
-            status = match['fixture']['status']['short']
+        # PEN = redan avgjord. Larma bara om vi följde matchen och missade själva starten.
+        is_shootout = status == 'P' or (status == 'PEN' and m_id in followed_ids)
 
-            pen_score_home = None
-            if match.get('score') and match['score'].get('penalty'):
-                pen_score_home = match['score']['penalty']['home']
-
-            if status in ['NS', 'TBD']:
-                app_data['upcoming'].append(match)
-            elif status in ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE']:
-                app_data['ongoing'].append(match)
-            elif status == 'PEN' and pen_score_home is not None:
-                app_data['finished_penalties'].append(match)
-
-        return app_data
-
-    except Exception as error:
-        print(f"Kunde inte hämta dagens matcher: {error}")
+        if is_shootout and m_id not in notified_matches:
+            match_name = f"{match['teams']['home']['name']} - {match['teams']['away']['name']}"
+            # Misslyckas notisen försöker vi igen nästa varv
+            if trigger_push_notification(match_name):
+                notified_matches.add(m_id)
 
 def poll_matches():
-    try:
-        live_matches = fetch_live_matches_from_api()
-        if live_matches is None:
-            return  # Behåll matcherna och försök igen nästa varv
+    live_matches = call_api('live=all')
+    if live_matches is None:
+        return  # Behåll matcherna och försök igen nästa varv
 
-        # Vi gör en smart liten ordbok av live-matcherna för att snabbt kunna slå upp dem
-        live_ids = {m['fixture']['id']: m for m in live_matches}
+    notify_about_penalties(live_matches)
 
-        # 1. KOLLA KOMMANDE MATCHER: Har någon börjat?
-        # Vi loopar igenom en kopia ([:]) för att kunna radera i originalet säkert
-        for match in app_data['upcoming'][:]:
-            m_id = match['fixture']['id']
-            if m_id in live_ids:
-                app_data['upcoming'].remove(match) # Ta bort från kommande
-                app_data['ongoing'].append(live_ids[m_id]) # Lägg in i pågående!
+    upcoming_ids = {m['fixture']['id'] for m in app_data['upcoming']}
+    ongoing_ids = {m['fixture']['id'] for m in app_data['ongoing']}
+    finished_ids = {m['fixture']['id'] for m in app_data['finished_penalties']}
 
-        # 2. UPPDATERA ELLER STÄDA BORT PÅGÅENDE MATCHER
-        # VIKTIGT: Vi loopar igenom en kopia ([:]) för att kunna radera säkert
-        for match in app_data['ongoing'][:]:
-            m_id = match['fixture']['id']
+    # Bygg om tavlan från det senaste svaret. Matcher som inte är med längre är slut.
+    app_data['ongoing'].clear()
+    for match in live_matches:
+        m_id = match['fixture']['id']
+        status = match['fixture']['status']['short']
 
-            # Finns matchen fortfarande kvar i API:ets live-lista?
-            if m_id in live_ids:
-                latest_data = live_ids[m_id]
-                status = latest_data['fixture']['status']['short']
+        # Förlängning betyder att straffar kan komma, även om kalendern missade matchen
+        is_interesting = m_id in upcoming_ids | ongoing_ids or status in ['ET', 'BT', 'P']
 
-                # KONTROLL 1: Har domaren blåst av matchen? (FT, AET, AWD eller Avslutade Straffar)
-                if status in ['FT', 'AET', 'AWD', 'PEN']:
+        if status in LIVE_STATUSES and is_interesting:
+            app_data['ongoing'].append(match)
+        elif status == 'PEN' and m_id in ongoing_ids - finished_ids:
+            app_data['finished_penalties'].append(match)
 
-                    # --- NYTT: Fånga upp straffläggningar innan vi raderar matchen ---
-                    if status == 'PEN':
-                        # Kolla så vi inte råkar lägga till samma match två gånger
-                        if not any(saved_m['fixture']['id'] == m_id for saved_m in app_data['finished_penalties']):
-                            app_data['finished_penalties'].append(latest_data)
-
-                    app_data['ongoing'].remove(match) # Kasta ut den från live-lådan!
-                else:
-                    # Matchen lever fortfarande! Vi uppdaterar poängen och klockan.
-                    index = app_data['ongoing'].index(match)
-                    app_data['ongoing'][index] = latest_data
-
-                    # --- Larm vid straffar
-
-                    match_name = f"{latest_data['teams']['home']['name']} - {latest_data['teams']['away']['name']}"
-
-                    if status == 'P' and m_id not in notified_matches:
-                        trigger_push_notification(match_name, status)
-                        notified_matches.append(m_id)
-
-
-            else:
-                # KONTROLL 2: Matchen är helt borta från API:ets live-feed. Den är garanterat slut.
-                app_data['ongoing'].remove(match)
-
-    except Exception as error:
-        print(f"Ett fel uppstod i poll_matches: {error}")
+    live_ids = {m['fixture']['id'] for m in live_matches}
+    app_data['upcoming'][:] = [m for m in app_data['upcoming'] if m['fixture']['id'] not in live_ids]
 
 def get_current_gear():
     # Standard: Växel 1 (Cruising)
@@ -341,15 +296,17 @@ def start_engine():
 
     print("🚀 Startar ElevenMeter...")
 
-    # Kör din kalenderuppdatering EN gång vid start
-    fetch_cup_matches()
-
-    print("\n🔍 Övervakar nu live-matcher...")
+    calendar_date = None
     while True:
-        # 1. Hämta live-data och uppdatera vår lokala 'app_data'-låda
+        # 1. Hämta dagens matcher vid start och sedan en gång per dygn
+        today = datetime.now().date()
+        if today != calendar_date and fetch_cup_matches():
+            calendar_date = today
+
+        # 2. Hämta live-data, larma och uppdatera vår lokala 'app_data'-låda
         poll_matches()
 
-        # 2. Rita upp den nyligen uppdaterade lådan på skärmen
+        # 3. Rita upp den nyligen uppdaterade lådan på skärmen
         update_live_games()
 
         current_sleep = get_current_gear()
@@ -360,4 +317,10 @@ def start_engine():
         time.sleep(current_sleep)
 
 if __name__ == "__main__":
-    start_engine()
+    try:
+        if '--test' in sys.argv:
+            sent = NTFY_TOPIC and trigger_push_notification('Testnotis från ElevenMeter')
+            sys.exit(0 if sent else 'Notisen skickades inte. Kontrollera NTFY_TOPIC och nätet.')
+        start_engine()
+    except KeyboardInterrupt:
+        print('\nAvslutar.')

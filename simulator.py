@@ -25,7 +25,7 @@ def run_time_machine():
         elif 90 < simulated_minute <= 120:
             status = "ET"
         elif simulated_minute > 120:
-            status = "PEN"
+            status = "P"
 
         # 2. Välj bara ut de händelser som har skett fram till just DENNA minut
         visible_events = [e for e in match_events if e['time']['elapsed'] <= simulated_minute]
@@ -50,7 +50,7 @@ def run_time_machine():
         print("⏳ PÅGÅENDE RYSARE (1):")
 
         # Om matchen gått till straffar, visa en extra varning!
-        if status == "PEN":
+        if status == "P":
             print("   🚨 STRAFFLÄGGNING PÅGÅR! (Växel 3 är ilagd) 🚨")
 
         print(f"   🔥 Argentina - France (Status: {status}) ({home_goals}-{away_goals}) {simulated_minute}'")

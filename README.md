@@ -1,22 +1,23 @@
 # ElevenMeter
 
-**Get a push notification on your phone when a football match goes to a
-penalty shootout.**
+**Get a push notification on your phone when any football match in the
+world goes to a penalty shootout.**
 
 `Python` · `REST API` · `Real-time polling` · `Push notifications`
 
 ## How it works
 
-1. **Finds the matches that matter.** It fetches the day's fixtures from
-   [API-Football](https://www.api-football.com/) and keeps cup and knockout
-   matches. The first leg of a two-legged tie is left out, since it cannot
-   end in a shootout.
-2. **Follows them live.** A dashboard in the terminal shows scores, goals
-   and penalties.
+1. **Watches every live match.** One request to
+   [API-Football](https://www.api-football.com/) returns all matches being
+   played right now, in every league and cup the service covers live.
+2. **Sends one notification per shootout** through [ntfy](https://ntfy.sh/).
+   If the notification fails, it tries again.
 3. **Checks more often when it matters.** Every 60 seconds normally, every
-   20 seconds when a match is level near the end, and every 15 seconds
-   during a shootout. This saves API calls.
-4. **Sends one notification per shootout** through [ntfy](https://ntfy.sh/).
+   20 seconds when a match it follows is level near the end, and every 15
+   seconds during a shootout.
+4. **Shows the matches to look out for.** A dashboard in the terminal lists
+   the day's knockout matches with scores, goals and penalties. The first leg
+   of a two-legged tie is left out, since it is not decided on the day.
 
 ## Run it
 
@@ -27,6 +28,7 @@ topic name of your own that is hard to guess.
 pip install -r requirements.txt
 export API_FOOTBALL_KEY="your key"
 export NTFY_TOPIC="your topic"
+python elevenmeter.py --test   # sends a test notification
 python elevenmeter.py
 ```
 
@@ -42,10 +44,13 @@ python simulator.py
 python -m unittest
 ```
 
-The tests use no network. They check that a shootout gives exactly one
-notification, that first legs are left out and that the polling speeds up.
+The tests use no network. They check, among other things, that a shootout
+gives exactly one notification, that a failed one is sent again and that no
+match is lost when a request fails.
 
 ## Limits
 
-It follows the matches found when it starts, so restart it each day. The
-interface is the terminal, in Swedish.
+- It can only see matches that API-Football covers live.
+- One request a minute is about 1,440 a day, so check that your API plan
+  allows it.
+- The program has to be running, and the dashboard is in Swedish.
