@@ -1,5 +1,4 @@
-# mock_data.py
-# Vår låtsas-databas med VM-finalen 2022
+# Events from the 2022 World Cup final, used by simulator.py
 
 match_events = [
     {"time": {"elapsed": 23, "extra": None}, "team": {"id": 26}, "player": {"name": "L. Messi"}, "type": "Goal", "detail": "Penalty", "comments": None},
@@ -9,7 +8,7 @@ match_events = [
     {"time": {"elapsed": 108, "extra": None}, "team": {"id": 26}, "player": {"name": "L. Messi"}, "type": "Goal", "detail": "Normal Goal", "comments": None},
     {"time": {"elapsed": 118, "extra": None}, "team": {"id": 2}, "player": {"name": "K. Mbappé"}, "type": "Goal", "detail": "Penalty", "comments": None},
 
-    # STRAFFLÄGGNINGEN (Alla får "elapsed: 121" i vår simulator för att de ska ske i slutet)
+    # THE SHOOTOUT (all at "elapsed: 121" so that it comes last in the simulator)
     {"time": {"elapsed": 121, "extra": None}, "team": {"id": 2}, "player": {"name": "K. Mbappé"}, "type": "Goal", "detail": "Penalty", "comments": "Penalty Shootout"},
     {"time": {"elapsed": 121, "extra": None}, "team": {"id": 26}, "player": {"name": "L. Messi"}, "type": "Goal", "detail": "Penalty", "comments": "Penalty Shootout"},
     {"time": {"elapsed": 121, "extra": None}, "team": {"id": 2}, "player": {"name": "K. Coman"}, "type": "Goal", "detail": "Missed Penalty", "comments": "Penalty Shootout"},

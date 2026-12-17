@@ -1,4 +1,4 @@
-"""Tester utan nätverk: API:et och notiserna är utbytta mot låtsasversioner."""
+"""Tests without a network: the API and the notifications are replaced by fakes."""
 import unittest
 from unittest import mock
 
@@ -42,7 +42,7 @@ class ElevenMeterTest(unittest.TestCase):
 
     def test_shootout_that_ended_between_two_polls(self):
         with mock.patch.object(em, 'trigger_push_notification', return_value=True) as push:
-            self.poll(match('PEN', 120, match_id=8))  # var slut innan vi började följa
+            self.poll(match('PEN', 120, match_id=8))  # was over before we followed it
             push.assert_not_called()
             self.poll(match('ET', 120))
             self.poll(match('PEN', 120))

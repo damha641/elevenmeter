@@ -65,4 +65,4 @@ match is lost when a request fails.
 - It can only see matches that API-Football covers live.
 - One request a minute is about 1,440 a day, so check that your API plan
   allows it.
-- The program has to be running, and the dashboard is in Swedish.
+- The program has to be running to send notifications.
