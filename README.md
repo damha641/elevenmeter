@@ -5,6 +5,18 @@ world goes to a penalty shootout.**
 
 `Python` · `REST API` · `Real-time polling` · `Push notifications`
 
+## The idea
+
+A penalty shootout is the most exciting part of a football match, but you
+rarely know that one is happening. The original idea was an app that starts
+streaming the match the moment a shootout begins.
+
+There was one small problem: streaming live football needs broadcasting
+rights, which cost millions, and billions for the biggest leagues. That was
+slightly over budget for a student project. So I built the part I could
+afford: knowing when a shootout starts, in any match in the world, and
+sending a notification in time to find a screen.
+
 ## How it works
 
 1. **Watches every live match.** One request to
