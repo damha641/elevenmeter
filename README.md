@@ -17,6 +17,12 @@ slightly over budget for a student project. So I built the part I could
 afford: knowing when a shootout starts, in any match in the world, and
 sending a notification in time to find a screen.
 
+## The tricky part
+
+The API does not say which matches can end in a shootout. League games and
+first legs of two-legged ties never do, so ElevenMeter works it out from the
+round name and, for two-legged ties, the kick-off dates.
+
 ## How it works
 
 1. **Watches every live match.** One request to
@@ -24,15 +30,14 @@ sending a notification in time to find a screen.
    played right now, in every league and cup the service covers live.
 2. **Sends one notification per shootout** through [ntfy](https://ntfy.sh/).
    If the notification fails, it tries again.
-3. **Checks more often when it matters.** Every 60 seconds normally, every
-   20 seconds when a match it follows is level near the end, and every 15
-   seconds during a shootout.
+3. **Saves API requests.** Each request counts against the paid plan, so it
+   asks every 60 seconds normally, every 20 when a match is level near the
+   end and every 15 during a shootout: up to 75% fewer requests.
 4. **Remembers every shootout in a SQLite database**, so a restart never
    sends the same notification twice. The final score is saved when the
    shootout is over.
 5. **Shows the matches to look out for.** A dashboard in the terminal lists
-   the day's knockout matches with scores, goals and penalties. The first leg
-   of a two-legged tie is left out, since it is not decided on the day.
+   the day's knockout matches with scores, goals and penalties.
 
 <img src="docs/dashboard.png" alt="The ElevenMeter dashboard in the terminal during a penalty shootout" width="340">
 
