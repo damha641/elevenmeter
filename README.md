@@ -5,6 +5,10 @@ world goes to a penalty shootout.**
 
 `Python` · `REST API` · `SQL (SQLite)` · `Real-time polling` · `Push notifications`
 
+<img src="docs/dashboard.png" alt="The ElevenMeter dashboard in the terminal during a penalty shootout" width="560">
+
+*The dashboard during a penalty shootout. The matches are made-up examples.*
+
 ## The idea
 
 A penalty shootout is the most exciting part of a football match, but you
