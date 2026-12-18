@@ -17,10 +17,6 @@ slightly over budget for a student project. So I built the part I could
 afford: knowing when a shootout starts, in any match in the world, and
 sending a notification in time to find a screen.
 
-<img src="docs/dashboard.png" alt="The ElevenMeter dashboard in the terminal during a penalty shootout" width="420">
-
-*The dashboard during a penalty shootout. The matches are made-up examples.*
-
 ## How it works
 
 1. **Watches every live match.** One request to
@@ -37,6 +33,10 @@ sending a notification in time to find a screen.
 5. **Shows the matches to look out for.** A dashboard in the terminal lists
    the day's knockout matches with scores, goals and penalties. The first leg
    of a two-legged tie is left out, since it is not decided on the day.
+
+<img src="docs/dashboard.png" alt="The ElevenMeter dashboard in the terminal during a penalty shootout" width="340">
+
+*The dashboard during a penalty shootout. The matches are made-up examples.*
 
 ## Run it
 
