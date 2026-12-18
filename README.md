@@ -36,7 +36,7 @@ sending a notification in time to find a screen.
 
 <img src="docs/dashboard.png" alt="The ElevenMeter dashboard in the terminal during a penalty shootout" width="340">
 
-*The dashboard during a penalty shootout. The matches are made-up examples.*
+*The dashboard during a penalty shootout. *
 
 ## Run it
 
