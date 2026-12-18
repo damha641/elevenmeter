@@ -1,5 +1,6 @@
 """Push notification when any football match in the world goes to a penalty shootout."""
 import os
+import sqlite3
 import sys
 import time
 from datetime import datetime
@@ -12,10 +13,13 @@ NTFY_TOPIC = os.environ.get('NTFY_TOPIC', '')
 HEADERS = {'x-apisports-key': API_KEY}
 TIMEOUT = 15  # seconds
 
+# The database is a single file next to the program
+DB_PATH = os.environ.get('ELEVENMETER_DB', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'elevenmeter.db'))
+
 # Statuses of a match in play (P = penalty shootout, SUSP/INT = paused for a while)
 LIVE_STATUSES = ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'SUSP', 'INT', 'LIVE']
 
-notified_matches = set()
+database = None  # Opened on first use, see get_database()
 problems = []  # Errors since the last update, shown on the dashboard
 
 app_data = {
@@ -42,6 +46,84 @@ def call_api(query):
         return None
 
     return data['response']
+
+def open_database(path):
+    """Opens the database and creates the table the first time."""
+    connection = sqlite3.connect(path)
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS shootouts (
+            match_id       INTEGER PRIMARY KEY,  -- the match's id in API-Football
+            league         TEXT,
+            country        TEXT,
+            home_team      TEXT,
+            away_team      TEXT,
+            notified_at    TEXT,                 -- when the notification was sent
+            home_penalties INTEGER,              -- NULL until the shootout is over
+            away_penalties INTEGER
+        )
+    """)
+    return connection
+
+def get_database():
+    global database
+    if database is None:
+        database = open_database(DB_PATH)
+    return database
+
+def already_notified(match_id):
+    row = get_database().execute("SELECT 1 FROM shootouts WHERE match_id = ?", (match_id,)).fetchone()
+    return row is not None
+
+def save_shootout(match):
+    """Remembers that we sent a notification, even if the program restarts."""
+    with get_database() as db:  # 'with' saves the change, or undoes it on an error
+        db.execute(
+            "INSERT OR IGNORE INTO shootouts (match_id, league, country, home_team, away_team, notified_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (match['fixture']['id'], match['league'].get('name'), match['league'].get('country'),
+             match['teams']['home']['name'], match['teams']['away']['name'],
+             datetime.now().isoformat(timespec='seconds')))
+
+def save_result(match):
+    """Saves the shootout score. Only matches we notified about are in the table."""
+    penalties = (match.get('score') or {}).get('penalty') or {}
+    with get_database() as db:
+        db.execute(
+            "UPDATE shootouts SET home_penalties = ?, away_penalties = ? WHERE match_id = ?",
+            (penalties.get('home'), penalties.get('away'), match['fixture']['id']))
+
+def print_statistics():
+    """Answers a few questions about the saved shootouts with SQL."""
+    db = get_database()
+    total, decided, home_wins = db.execute("""
+        SELECT COUNT(*),
+               COUNT(home_penalties),
+               SUM(home_penalties > away_penalties)
+        FROM shootouts
+    """).fetchone()
+    print(f"📊 {total} penalty shootouts saved")
+    if decided:
+        print(f"🏠 The home team won {home_wins} of {decided} finished shootouts ({100 * home_wins // decided}%)")
+
+    print("\n🏆 Leagues with the most shootouts:")
+    for league, country, count in db.execute("""
+        SELECT league, country, COUNT(*) AS shootouts
+        FROM shootouts
+        GROUP BY league, country
+        ORDER BY shootouts DESC
+        LIMIT 5
+    """):
+        print(f"   {count} | {league} ({country})")
+
+    print("\n🕒 Latest shootouts:")
+    for home, away, home_pens, away_pens, notified_at in db.execute("""
+        SELECT home_team, away_team, home_penalties, away_penalties, notified_at
+        FROM shootouts
+        ORDER BY notified_at DESC
+        LIMIT 5
+    """):
+        score = f"{home_pens}-{away_pens}" if home_pens is not None else "not finished"
+        print(f"   {notified_at[:16].replace('T', ' ')} | {home} - {away} | Penalties: {score}")
 
 def clear_terminal():
     # 'clear' clears the terminal on Mac/Linux, 'cls' on Windows
@@ -235,11 +317,14 @@ def notify_about_penalties(live_matches):
         # PEN = already decided. Alert only if we followed the match and missed the start.
         is_shootout = status == 'P' or (status == 'PEN' and m_id in followed_ids)
 
-        if is_shootout and m_id not in notified_matches:
+        if is_shootout and not already_notified(m_id):
             match_name = f"{match['teams']['home']['name']} - {match['teams']['away']['name']}"
             # If the notification fails, try again on the next round
             if trigger_push_notification(match_name):
-                notified_matches.add(m_id)
+                save_shootout(match)
+
+        if status == 'PEN':
+            save_result(match)
 
 def poll_matches():
     live_matches = call_api('live=all')
@@ -318,6 +403,9 @@ def start_engine():
 
 if __name__ == "__main__":
     try:
+        if '--stats' in sys.argv:
+            print_statistics()
+            sys.exit()
         if '--test' in sys.argv:
             sent = NTFY_TOPIC and trigger_push_notification('Test notification from ElevenMeter')
             sys.exit(0 if sent else 'The notification was not sent. Check NTFY_TOPIC and your connection.')

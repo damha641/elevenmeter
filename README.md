@@ -3,7 +3,7 @@
 **Get a push notification on your phone when any football match in the
 world goes to a penalty shootout.**
 
-`Python` · `REST API` · `Real-time polling` · `Push notifications`
+`Python` · `REST API` · `SQL (SQLite)` · `Real-time polling` · `Push notifications`
 
 ## The idea
 
@@ -27,7 +27,10 @@ sending a notification in time to find a screen.
 3. **Checks more often when it matters.** Every 60 seconds normally, every
    20 seconds when a match it follows is level near the end, and every 15
    seconds during a shootout.
-4. **Shows the matches to look out for.** A dashboard in the terminal lists
+4. **Remembers every shootout in a SQLite database**, so a restart never
+   sends the same notification twice. The final score is saved when the
+   shootout is over.
+5. **Shows the matches to look out for.** A dashboard in the terminal lists
    the day's knockout matches with scores, goals and penalties. The first leg
    of a two-legged tie is left out, since it is not decided on the day.
 
@@ -44,6 +47,13 @@ python elevenmeter.py --test   # sends a test notification
 python elevenmeter.py
 ```
 
+To see what it has saved, such as the leagues with the most shootouts and
+how often the home team wins:
+
+```
+python elevenmeter.py --stats
+```
+
 Without a key, you can replay the 2022 World Cup final in the terminal:
 
 ```
@@ -57,8 +67,8 @@ python -m unittest
 ```
 
 The tests use no network. They check, among other things, that a shootout
-gives exactly one notification, that a failed one is sent again and that no
-match is lost when a request fails.
+gives exactly one notification, also after a restart, that a failed one is
+sent again and that no match is lost when a request fails.
 
 ## Limits
 

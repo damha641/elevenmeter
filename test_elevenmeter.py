@@ -1,4 +1,8 @@
 """Tests without a network: the API and the notifications are replaced by fakes."""
+import contextlib
+import io
+import os
+import tempfile
 import unittest
 from unittest import mock
 
@@ -9,16 +13,17 @@ def match(status, elapsed=0, home=0, away=0, match_id=1):
     return {
         'fixture': {'id': match_id, 'timestamp': 100, 'status': {'short': status, 'elapsed': elapsed}},
         'teams': {'home': {'id': 26, 'name': 'Argentina'}, 'away': {'id': 2, 'name': 'France'}},
-        'league': {'id': 1, 'season': 2022, 'round': 'Final', 'type': 'Cup'},
+        'league': {'id': 1, 'name': 'World Cup', 'country': 'World', 'season': 2022, 'round': 'Final'},
         'goals': {'home': home, 'away': away},
-        'score': {'penalty': {'home': None, 'away': None}},
+        'score': {'penalty': {'home': 4, 'away': 2} if status == 'PEN' else {'home': None, 'away': None}},
     }
 
 
 class ElevenMeterTest(unittest.TestCase):
     def setUp(self):
-        for box in (*em.app_data.values(), em.notified_matches, em.problems):
+        for box in (*em.app_data.values(), em.problems):
             box.clear()
+        em.database = em.open_database(':memory:')  # A fresh, empty database for every test
 
     def poll(self, *live):
         with mock.patch.object(em, 'call_api', return_value=list(live)):
@@ -72,6 +77,34 @@ class ElevenMeterTest(unittest.TestCase):
             self.assertTrue(em.fetch_cup_matches('2022-12-19'))
         self.assertEqual([m['fixture']['id'] for m in em.app_data['upcoming']], [3])
         self.assertEqual(len(em.app_data['ongoing']), 1)
+
+    def test_no_second_notification_after_a_restart(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'elevenmeter.db')
+            with mock.patch.object(em, 'trigger_push_notification', return_value=True) as push:
+                em.database = em.open_database(path)
+                self.poll(match('P', 120))
+                em.database.close()
+
+                em.database = em.open_database(path)  # As if the program had been restarted
+                self.poll(match('P', 120))
+                em.database.close()
+        push.assert_called_once()
+
+    def test_result_is_saved_and_counted(self):
+        with mock.patch.object(em, 'trigger_push_notification', return_value=True):
+            self.poll(match('P', 120))
+            self.poll(match('PEN', 120))
+            self.poll(match('PEN', 120, match_id=9))  # Never notified, so not saved
+        rows = em.database.execute('SELECT home_team, home_penalties, away_penalties FROM shootouts').fetchall()
+        self.assertEqual(rows, [('Argentina', 4, 2)])
+
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            em.print_statistics()
+        self.assertIn('1 penalty shootouts saved', output.getvalue())
+        self.assertIn('home team won 1 of 1', output.getvalue())
+        self.assertIn('1 | World Cup (World)', output.getvalue())
 
     def test_first_leg_is_left_out(self):
         first, second = match('NS'), match('NS', match_id=2)
