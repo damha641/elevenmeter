@@ -5,10 +5,6 @@ world goes to a penalty shootout.**
 
 `Python` · `REST API` · `SQL (SQLite)` · `Real-time polling` · `Push notifications`
 
-<img src="docs/dashboard.png" alt="The ElevenMeter dashboard in the terminal during a penalty shootout" width="560">
-
-*The dashboard during a penalty shootout. The matches are made-up examples.*
-
 ## The idea
 
 A penalty shootout is the most exciting part of a football match, but you
@@ -20,6 +16,10 @@ rights, which cost millions, and billions for the biggest leagues. That was
 slightly over budget for a student project. So I built the part I could
 afford: knowing when a shootout starts, in any match in the world, and
 sending a notification in time to find a screen.
+
+<img src="docs/dashboard.png" alt="The ElevenMeter dashboard in the terminal during a penalty shootout" width="420">
+
+*The dashboard during a penalty shootout. The matches are made-up examples.*
 
 ## How it works
 
